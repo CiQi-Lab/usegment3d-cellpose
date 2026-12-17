@@ -7,7 +7,15 @@
 # Visualize final_labels.tif across timepoints using a FIXED CAMERA looking
 # directly along the Y/depth axis.
 #
-# VIEW:
+# THREE VIDEOS ARE CREATED:
+#
+#   1. Channel 1 only
+#   2. Channel 2 only
+#   3. Channel 1 + Channel 2 overlay
+#
+#
+# VIEW
+# ----
 #
 #       Screen horizontal = X
 #       Screen vertical   = Z
@@ -15,13 +23,15 @@
 #
 # The result is therefore an X-Z side view of the 3D segmentation.
 #
-# IMPORTANT:
-# -----------
+#
+# IMPORTANT
+# ---------
 # The camera NEVER follows or recenters on the cell.
 #
 # The physical coordinate system is fixed across every timepoint.
 #
 # There are NO visible:
+#
 #       - axes
 #       - tick marks
 #       - labels
@@ -31,28 +41,55 @@
 #
 # The camera uses orthographic projection.
 #
-# INPUT STRUCTURE:
 #
-#   channel_1/
-#       t01/
-#           03_final_segmentation/
-#               final_labels.tif
-#       t02/
-#           03_final_segmentation/
-#               final_labels.tif
-#       t03/
-#           03_final_segmentation/
-#               final_labels.tif
-#       ...
+# INPUT STRUCTURE
+# ---------------
 #
-# OUTPUT:
+# DATASET_ROOT/
 #
-#   channel_1/
-#       fixed_camera_xz_motion/
-#           fixed_camera_xz_motion.mp4
-#           frame_t01.png
-#           frame_t02.png
-#           ...
+#     channel_1/
+#         t01/
+#             03_final_segmentation/
+#                 final_labels.tif
+#         t02/
+#             03_final_segmentation/
+#                 final_labels.tif
+#         ...
+#
+#     channel_2/
+#         t01/
+#             03_final_segmentation/
+#                 final_labels.tif
+#         t02/
+#             03_final_segmentation/
+#                 final_labels.tif
+#         ...
+#
+#
+# OUTPUT STRUCTURE
+# ----------------
+#
+# DATASET_ROOT/
+#
+#     channel_1/
+#         fixed_camera_xz_motion/
+#             fixed_camera_xz_motion.mp4
+#             frame_t01.png
+#             frame_t02.png
+#             ...
+#
+#     channel_2/
+#         fixed_camera_xz_motion/
+#             fixed_camera_xz_motion.mp4
+#             frame_t01.png
+#             frame_t02.png
+#             ...
+#
+#     fixed_camera_xz_overlay/
+#         fixed_camera_xz_overlay.mp4
+#         frame_t01.png
+#         frame_t02.png
+#         ...
 #
 # =============================================================================
 
@@ -65,6 +102,7 @@ import warnings
 import numpy as np
 import tifffile
 import matplotlib.pyplot as plt
+
 from matplotlib.animation import FuncAnimation, FFMpegWriter
 from skimage.measure import marching_cubes
 
@@ -73,34 +111,59 @@ from skimage.measure import marching_cubes
 # USER SETTINGS
 # =============================================================================
 
+
 # -----------------------------------------------------------------------------
-# INPUT CHANNEL FOLDER
+# DATASET ROOT
 # -----------------------------------------------------------------------------
 #
-# Point this to ANY channel folder.
+# CHANGE THIS ONLY IF YOUR DATASET IS IN A DIFFERENT LOCATION.
 #
-# Example:
+# Expected structure:
 #
-#   D:\test\10-14-26 nEW-01_combined\channel_1
+# D:\test\10-14-26 nEW-01_combined\
 #
-# For channel 2:
-#
-#   D:\test\10-14-26 nEW-01_combined\channel_2
+#     channel_1\
+#     channel_2\
 #
 # -----------------------------------------------------------------------------
 
-INPUT_CHANNEL_FOLDER = Path(
-    r"D:\uSegment3D_Col2_run1_native_input\Col2_run1\channel_2"
+DATASET_ROOT = Path(
+    r"D:\test\10-14-26 nEW-01_combined"
 )
 
 
 # -----------------------------------------------------------------------------
-# OUTPUT FOLDER
+# CHANNEL FOLDERS
 # -----------------------------------------------------------------------------
 
-OUTPUT_FOLDER = (
-    INPUT_CHANNEL_FOLDER
+CHANNEL_1_FOLDER = DATASET_ROOT / "channel_1"
+
+CHANNEL_2_FOLDER = DATASET_ROOT / "channel_2"
+
+
+# -----------------------------------------------------------------------------
+# OUTPUT FOLDERS
+# -----------------------------------------------------------------------------
+#
+# Each individual channel video is saved inside its corresponding channel.
+#
+# The overlay video is saved directly under the dataset root.
+#
+# -----------------------------------------------------------------------------
+
+CHANNEL_1_OUTPUT_FOLDER = (
+    CHANNEL_1_FOLDER
     / "fixed_camera_xz_motion"
+)
+
+CHANNEL_2_OUTPUT_FOLDER = (
+    CHANNEL_2_FOLDER
+    / "fixed_camera_xz_motion"
+)
+
+OVERLAY_OUTPUT_FOLDER = (
+    DATASET_ROOT
+    / "fixed_camera_xz_overlay"
 )
 
 
@@ -108,13 +171,13 @@ OUTPUT_FOLDER = (
 # VOXEL SIZE
 # -----------------------------------------------------------------------------
 #
-# final_labels.tif is assumed to be on your final isotropic grid:
+# final_labels.tif is assumed to be on the final isotropic grid:
 #
 #       Z = 0.1853 µm
 #       Y = 0.1853 µm
 #       X = 0.1853 µm
 #
-# TIFF array order is assumed to be:
+# TIFF array order:
 #
 #       Z, Y, X
 #
@@ -131,30 +194,25 @@ VOXEL_SIZE_UM = 0.1853
 # 2 = lower memory / faster
 # 3 = faster still
 #
+# We keep this at 1 because the segmentation should not be visually
+# coarsened during mesh generation.
+#
 # -----------------------------------------------------------------------------
 
-MARCHING_CUBES_STEP = 2
+MARCHING_CUBES_STEP = 1
 
 
 # -----------------------------------------------------------------------------
 # CAMERA ZOOM
 # -----------------------------------------------------------------------------
 #
-# This controls how much the fixed camera is zoomed in.
+# The camera remains fixed.
 #
 #       1.0 = entire volume
-#       1.25 = slightly zoomed in
 #       1.5 = 1.5x zoom
 #       2.0 = 2x zoom
 #       2.5 = 2.5x zoom
 #       3.0 = 3x zoom
-#
-# IMPORTANT:
-#
-# The camera remains FIXED.
-#
-# Increasing this does NOT make the camera follow the cell.
-# It simply reduces the fixed field of view around the center of the volume.
 #
 # -----------------------------------------------------------------------------
 
@@ -172,12 +230,43 @@ FIGURE_HEIGHT = 8
 
 
 # -----------------------------------------------------------------------------
-# SURFACE APPEARANCE
+# SINGLE-CHANNEL APPEARANCE
+# -----------------------------------------------------------------------------
+#
+# This is the variable that was missing in the previous version.
+#
+# It controls opacity in the individual Channel 1 and Channel 2 videos.
+#
 # -----------------------------------------------------------------------------
 
-SURFACE_ALPHA = 1.0
+SINGLE_CHANNEL_ALPHA = 1.0
 
-SURFACE_COLOR = "royalblue"
+SINGLE_CHANNEL_1_COLOR = "royalblue"
+
+SINGLE_CHANNEL_2_COLOR = "royalblue"
+
+
+# -----------------------------------------------------------------------------
+# OVERLAY APPEARANCE
+# -----------------------------------------------------------------------------
+#
+# Channel 1:
+#     Darker / more opaque
+#
+# Channel 2:
+#     More transparent
+#
+# This allows overlapping regions to remain visually distinguishable.
+#
+# -----------------------------------------------------------------------------
+
+CHANNEL_1_OVERLAY_COLOR = "navy"
+
+CHANNEL_2_OVERLAY_COLOR = "orange"
+
+CHANNEL_1_OVERLAY_ALPHA = 0.85
+
+CHANNEL_2_OVERLAY_ALPHA = 0.35
 
 
 # -----------------------------------------------------------------------------
@@ -191,6 +280,7 @@ SAVE_PNG_FRAMES = True
 # FIND TIMEPOINT FILES
 # =============================================================================
 
+
 def find_timepoint_files(input_folder):
     """
     Find all final_labels.tif files in:
@@ -202,15 +292,12 @@ def find_timepoint_files(input_folder):
     Returns
     -------
     list
-        List of:
-
-            [(timepoint_number, tif_path), ...]
+        [(timepoint_number, tif_path), ...]
     """
 
     input_folder = Path(input_folder)
 
     if not input_folder.exists():
-
         raise FileNotFoundError(
             f"\nInput folder does not exist:\n"
             f"{input_folder}\n"
@@ -262,6 +349,7 @@ def find_timepoint_files(input_folder):
 # LOAD SEGMENTATION
 # =============================================================================
 
+
 def load_binary_segmentation(tif_path):
     """
     Load final_labels.tif and convert all nonzero labels to foreground.
@@ -272,7 +360,6 @@ def load_binary_segmentation(tif_path):
     )
 
     if volume.ndim != 3:
-
         raise ValueError(
             f"\nExpected a 3D TIFF.\n"
             f"File: {tif_path}\n"
@@ -285,6 +372,7 @@ def load_binary_segmentation(tif_path):
 # =============================================================================
 # CREATE 3D SURFACE
 # =============================================================================
+
 
 def make_surface(binary):
     """
@@ -301,7 +389,6 @@ def make_surface(binary):
     """
 
     if not np.any(binary):
-
         return None, None
 
     verts, faces, normals, values = marching_cubes(
@@ -336,324 +423,23 @@ def make_surface(binary):
 
 
 # =============================================================================
-# MAIN
+# PREPARE CHANNEL DATA
 # =============================================================================
 
-def main():
 
-    print("=" * 80)
-    print("FIXED-CAMERA XZ SEGMENTATION MOTION VISUALIZATION")
-    print("=" * 80)
-
-    # =========================================================================
-    # CHECK FFMPEG
-    # =========================================================================
-    #
-    # Do this before performing the expensive marching-cubes calculations.
-    #
-    # =========================================================================
-
-    ffmpeg_path = shutil.which(
-        "ffmpeg"
-    )
-
-    if ffmpeg_path is None:
-
-        raise RuntimeError(
-            "\nFFmpeg was not found on PATH.\n\n"
-            "Install FFmpeg with:\n\n"
-            "    conda install -c conda-forge ffmpeg\n\n"
-            "Then verify with:\n\n"
-            "    ffmpeg -version\n"
-        )
-
-    print()
-    print("FFmpeg:")
-    print(
-        f"    {ffmpeg_path}"
-    )
-
-    # =========================================================================
-    # INPUT
-    # =========================================================================
-
-    print()
-    print("Input channel:")
-    print(
-        f"    {INPUT_CHANNEL_FOLDER}"
-    )
-
-    # =========================================================================
-    # CAMERA SETTINGS
-    # =========================================================================
-
-    print()
-    print("Camera:")
-    print("    View = XZ")
-    print("    Horizontal = X")
-    print("    Vertical = Z")
-    print("    Viewing direction = Y")
-    print("    Projection = Orthographic")
-    print("    Camera follows cell = NO")
-    print(
-        f"    Zoom = {CAMERA_ZOOM:.2f}x"
-    )
-
-    # =========================================================================
-    # FIND TIMEPOINTS
-    # =========================================================================
-
-    timepoint_files = find_timepoint_files(
-        INPUT_CHANNEL_FOLDER
-    )
-
-    if len(timepoint_files) == 0:
-
-        raise RuntimeError(
-            "\nNo timepoint files were found.\n\n"
-            "Expected structure:\n\n"
-            f"{INPUT_CHANNEL_FOLDER}\\"
-            "t01\\03_final_segmentation\\final_labels.tif\n"
-            f"{INPUT_CHANNEL_FOLDER}\\"
-            "t02\\03_final_segmentation\\final_labels.tif\n"
-            "..."
-        )
-
-    print()
-    print(
-        f"Found {len(timepoint_files)} timepoints:"
-    )
-
-    for tp, path in timepoint_files:
-
-        print(
-            f"    t{tp:02d}: {path}"
-        )
-
-    # =========================================================================
-    # CREATE OUTPUT FOLDER
-    # =========================================================================
-
-    OUTPUT_FOLDER.mkdir(
-        parents=True,
-        exist_ok=True
-    )
-
-    print()
-    print("Output:")
-    print(
-        f"    {OUTPUT_FOLDER}"
-    )
-
-    # =========================================================================
-    # LOAD FIRST TIMEPOINT
-    # =========================================================================
-
-    first_tp, first_path = (
-        timepoint_files[0]
-    )
-
-    first_volume = load_binary_segmentation(
-        first_path
-    )
-
-    reference_shape = first_volume.shape
-
-    z_size, y_size, x_size = (
-        reference_shape
-    )
-
-    # =========================================================================
-    # PHYSICAL VOLUME DIMENSIONS
-    # =========================================================================
-
-    x_size_um = (
-        x_size * VOXEL_SIZE_UM
-    )
-
-    y_size_um = (
-        y_size * VOXEL_SIZE_UM
-    )
-
-    z_size_um = (
-        z_size * VOXEL_SIZE_UM
-    )
-
-    print()
-    print("Reference volume:")
-    print(
-        f"    Shape Z,Y,X = {reference_shape}"
-    )
-
-    print()
-    print("Physical dimensions:")
-    print(
-        f"    X = {x_size_um:.3f} µm"
-    )
-    print(
-        f"    Y = {y_size_um:.3f} µm"
-    )
-    print(
-        f"    Z = {z_size_um:.3f} µm"
-    )
-
-    # =========================================================================
-    # CALCULATE FIXED CAMERA WINDOW
-    # =========================================================================
-    #
-    # The zoom is centered on the CENTER OF THE ENTIRE VOLUME.
-    #
-    # This is deliberately NOT based on the cell.
-    #
-    # Therefore:
-    #
-    #       cell moves
-    #             ↓
-    #       camera stays still
-    #
-    # =========================================================================
-
-    x_center = (
-        x_size_um / 2.0
-    )
-
-    y_center = (
-        y_size_um / 2.0
-    )
-
-    z_center = (
-        z_size_um / 2.0
-    )
-
-    # -------------------------------------------------------------------------
-    # Prevent invalid zoom values
-    # -------------------------------------------------------------------------
-
-    if CAMERA_ZOOM <= 0:
-
-        raise ValueError(
-            "CAMERA_ZOOM must be greater than zero."
-        )
-
-    # -------------------------------------------------------------------------
-    # Calculate zoomed physical dimensions
-    # -------------------------------------------------------------------------
-
-    camera_x_size = (
-        x_size_um / CAMERA_ZOOM
-    )
-
-    camera_y_size = (
-        y_size_um / CAMERA_ZOOM
-    )
-
-    camera_z_size = (
-        z_size_um / CAMERA_ZOOM
-    )
-
-    # -------------------------------------------------------------------------
-    # Fixed X limits
-    # -------------------------------------------------------------------------
-
-    camera_x_min = (
-        x_center
-        - camera_x_size / 2.0
-    )
-
-    camera_x_max = (
-        x_center
-        + camera_x_size / 2.0
-    )
-
-    # -------------------------------------------------------------------------
-    # Fixed Y limits
-    # -------------------------------------------------------------------------
-
-    camera_y_min = (
-        y_center
-        - camera_y_size / 2.0
-    )
-
-    camera_y_max = (
-        y_center
-        + camera_y_size / 2.0
-    )
-
-    # -------------------------------------------------------------------------
-    # Fixed Z limits
-    # -------------------------------------------------------------------------
-
-    camera_z_min = (
-        z_center
-        - camera_z_size / 2.0
-    )
-
-    camera_z_max = (
-        z_center
-        + camera_z_size / 2.0
-    )
-
-    print()
-    print("Fixed camera field of view:")
-    print(
-        f"    X = "
-        f"{camera_x_min:.3f} "
-        f"-> "
-        f"{camera_x_max:.3f} µm"
-    )
-
-    print(
-        f"    Y = "
-        f"{camera_y_min:.3f} "
-        f"-> "
-        f"{camera_y_max:.3f} µm"
-    )
-
-    print(
-        f"    Z = "
-        f"{camera_z_min:.3f} "
-        f"-> "
-        f"{camera_z_max:.3f} µm"
-    )
-
-    # =========================================================================
-    # CHECK ALL TIMEPOINT DIMENSIONS
-    # =========================================================================
-
-    print()
-    print(
-        "Checking timepoint dimensions..."
-    )
-
-    for tp, tif_path in timepoint_files:
-
-        volume = load_binary_segmentation(
-            tif_path
-        )
-
-        if volume.shape != reference_shape:
-
-            raise ValueError(
-                "\nTimepoints do not have identical dimensions.\n\n"
-                f"Reference t{first_tp:02d}: "
-                f"{reference_shape}\n"
-                f"t{tp:02d}: "
-                f"{volume.shape}\n\n"
-                "A fixed camera requires all timepoints "
-                "to use the same volume dimensions."
-            )
-
-    print(
-        "    All timepoints have identical dimensions."
-    )
-
-    # =========================================================================
-    # GENERATE SURFACES
-    # =========================================================================
+def load_channel_surfaces(
+    channel_name,
+    channel_folder,
+    timepoint_files,
+    reference_shape,
+):
+    """
+    Load all segmentation timepoints and generate their 3D surfaces.
+    """
 
     print()
     print("=" * 80)
-    print("GENERATING 3D SURFACES")
+    print(f"GENERATING 3D SURFACES - {channel_name}")
     print("=" * 80)
 
     surfaces = []
@@ -663,14 +449,24 @@ def main():
     ):
 
         print()
+
         print(
             f"[{index + 1}/{len(timepoint_files)}] "
-            f"Processing t{tp:02d}"
+            f"{channel_name} - t{tp:02d}"
         )
 
         binary = load_binary_segmentation(
             tif_path
         )
+
+        if binary.shape != reference_shape:
+            raise ValueError(
+                f"\nTimepoint dimensions do not match.\n\n"
+                f"Channel: {channel_name}\n"
+                f"Timepoint: t{tp:02d}\n"
+                f"Expected: {reference_shape}\n"
+                f"Found: {binary.shape}\n"
+            )
 
         verts_xyz, faces = make_surface(
             binary
@@ -679,7 +475,8 @@ def main():
         if verts_xyz is None:
 
             warnings.warn(
-                f"t{tp:02d} contains no foreground."
+                f"{channel_name} t{tp:02d} "
+                f"contains no foreground."
             )
 
         else:
@@ -703,14 +500,243 @@ def main():
             }
         )
 
-    # =========================================================================
-    # CREATE FIGURE
-    # =========================================================================
+    return surfaces
+
+
+# =============================================================================
+# CREATE FIXED CAMERA PARAMETERS
+# =============================================================================
+
+
+def calculate_camera(
+    reference_shape
+):
+    """
+    Calculate the fixed camera field of view from the entire volume.
+
+    The camera is centered on the volume, NOT on the cell.
+    """
+
+    z_size, y_size, x_size = (
+        reference_shape
+    )
+
+    x_size_um = (
+        x_size * VOXEL_SIZE_UM
+    )
+
+    y_size_um = (
+        y_size * VOXEL_SIZE_UM
+    )
+
+    z_size_um = (
+        z_size * VOXEL_SIZE_UM
+    )
+
+    x_center = (
+        x_size_um / 2.0
+    )
+
+    y_center = (
+        y_size_um / 2.0
+    )
+
+    z_center = (
+        z_size_um / 2.0
+    )
+
+    if CAMERA_ZOOM <= 0:
+        raise ValueError(
+            "CAMERA_ZOOM must be greater than zero."
+        )
+
+    camera_x_size = (
+        x_size_um / CAMERA_ZOOM
+    )
+
+    camera_y_size = (
+        y_size_um / CAMERA_ZOOM
+    )
+
+    camera_z_size = (
+        z_size_um / CAMERA_ZOOM
+    )
+
+    camera_x_min = (
+        x_center
+        - camera_x_size / 2.0
+    )
+
+    camera_x_max = (
+        x_center
+        + camera_x_size / 2.0
+    )
+
+    camera_y_min = (
+        y_center
+        - camera_y_size / 2.0
+    )
+
+    camera_y_max = (
+        y_center
+        + camera_y_size / 2.0
+    )
+
+    camera_z_min = (
+        z_center
+        - camera_z_size / 2.0
+    )
+
+    camera_z_max = (
+        z_center
+        + camera_z_size / 2.0
+    )
+
+    camera = {
+        "x_min": camera_x_min,
+        "x_max": camera_x_max,
+        "y_min": camera_y_min,
+        "y_max": camera_y_max,
+        "z_min": camera_z_min,
+        "z_max": camera_z_max,
+        "x_size": camera_x_size,
+        "y_size": camera_y_size,
+        "z_size": camera_z_size,
+    }
+
+    return camera
+
+
+# =============================================================================
+# APPLY FIXED CAMERA
+# =============================================================================
+
+
+def apply_fixed_camera(
+    ax,
+    camera
+):
+    """
+    Apply the same fixed camera settings every time.
+    """
+
+    ax.set_xlim(
+        camera["x_min"],
+        camera["x_max"]
+    )
+
+    ax.set_ylim(
+        camera["y_min"],
+        camera["y_max"]
+    )
+
+    ax.set_zlim(
+        camera["z_min"],
+        camera["z_max"]
+    )
+
+    ax.set_box_aspect(
+        (
+            camera["x_size"],
+            camera["y_size"],
+            camera["z_size"]
+        )
+    )
+
+    # -------------------------------------------------------------------------
+    # Camera looks along Y.
+    #
+    # Screen:
+    #     X = horizontal
+    #     Z = vertical
+    # -------------------------------------------------------------------------
+
+    ax.view_init(
+        elev=0,
+        azim=-90
+    )
+
+    ax.set_proj_type(
+        "ortho"
+    )
+
+    ax.set_axis_off()
+
+    ax.set_title("")
+
+
+# =============================================================================
+# DRAW SINGLE SURFACE
+# =============================================================================
+
+
+def draw_surface(
+    ax,
+    data,
+    color,
+    alpha
+):
+    """
+    Draw one segmentation surface.
+    """
+
+    verts = data["verts"]
+
+    faces = data["faces"]
+
+    if (
+        verts is None
+        or faces is None
+    ):
+        return None
+
+    surface = ax.plot_trisurf(
+        verts[:, 0],
+        verts[:, 1],
+        verts[:, 2],
+        triangles=faces,
+        color=color,
+        alpha=alpha,
+        linewidth=0,
+        antialiased=True,
+    )
+
+    return surface
+
+
+# =============================================================================
+# SAVE SINGLE-CHANNEL VIDEO
+# =============================================================================
+
+
+def save_single_channel_video(
+    channel_name,
+    surfaces,
+    output_folder,
+    color
+):
+    """
+    Save one fixed-camera video for one channel.
+    """
+
+    output_folder.mkdir(
+        parents=True,
+        exist_ok=True
+    )
 
     print()
     print("=" * 80)
-    print("CREATING FIXED XZ CAMERA")
+    print(f"SAVING {channel_name.upper()} VIDEO")
     print("=" * 80)
+
+    print()
+    print(
+        f"Output: {output_folder}"
+    )
+
+    # =========================================================================
+    # CREATE FIGURE
+    # =========================================================================
 
     fig = plt.figure(
         figsize=(
@@ -725,103 +751,21 @@ def main():
     )
 
     # =========================================================================
-    # ORTHOGRAPHIC PROJECTION
-    # =========================================================================
-    #
-    # Orthographic projection removes perspective.
-    #
-    # This makes the scale consistent across depth.
-    #
+    # CAMERA
     # =========================================================================
 
-    ax.set_proj_type(
-        "ortho"
+    # The camera settings are calculated from the first channel's volume and
+    # passed in globally through the fixed camera configuration below.
+    #
+    # They are applied again for every frame.
+    # =========================================================================
+
+    apply_fixed_camera(
+        ax,
+        FIXED_CAMERA
     )
-
-    # =========================================================================
-    # FIXED CAMERA LIMITS
-    # =========================================================================
-
-    ax.set_xlim(
-        camera_x_min,
-        camera_x_max
-    )
-
-    ax.set_ylim(
-        camera_y_min,
-        camera_y_max
-    )
-
-    ax.set_zlim(
-        camera_z_min,
-        camera_z_max
-    )
-
-    # =========================================================================
-    # PHYSICAL ASPECT RATIO
-    # =========================================================================
-
-    ax.set_box_aspect(
-        (
-            camera_x_size,
-            camera_y_size,
-            camera_z_size
-        )
-    )
-
-    # =========================================================================
-    # XZ CAMERA
-    # =========================================================================
-    #
-    # Camera looks along Y.
-    #
-    # Screen:
-    #
-    #       X = horizontal
-    #       Z = vertical
-    #
-    # =========================================================================
-
-    ax.view_init(
-        elev=0,
-        azim=-90
-    )
-
-    # =========================================================================
-    # COMPLETELY REMOVE AXES / BOUNDS / GRID
-    # =========================================================================
-
-    ax.set_axis_off()
-
-    # =========================================================================
-    # INITIAL SURFACE
-    # =========================================================================
 
     current_surface = None
-
-    first_surface = surfaces[0]
-
-    if (
-        first_surface["verts"] is not None
-        and first_surface["faces"] is not None
-    ):
-
-        current_surface = ax.plot_trisurf(
-            first_surface["verts"][:, 0],
-            first_surface["verts"][:, 1],
-            first_surface["verts"][:, 2],
-            triangles=first_surface["faces"],
-            color=SURFACE_COLOR,
-            alpha=SURFACE_ALPHA,
-            linewidth=0,
-            antialiased=True,
-        )
-
-    # =========================================================================
-    # NO TITLE
-    # =========================================================================
-
-    ax.set_title("")
 
     # =========================================================================
     # UPDATE FUNCTION
@@ -836,7 +780,7 @@ def main():
         ]
 
         # ---------------------------------------------------------------------
-        # REMOVE PREVIOUS SURFACE
+        # Remove previous surface
         # ---------------------------------------------------------------------
 
         if current_surface is not None:
@@ -846,81 +790,27 @@ def main():
             current_surface = None
 
         # ---------------------------------------------------------------------
-        # DRAW CURRENT SURFACE
+        # Draw current surface
         # ---------------------------------------------------------------------
 
-        verts = data["verts"]
-        faces = data["faces"]
-
-        if (
-            verts is not None
-            and faces is not None
-        ):
-
-            current_surface = ax.plot_trisurf(
-                verts[:, 0],
-                verts[:, 1],
-                verts[:, 2],
-                triangles=faces,
-                color=SURFACE_COLOR,
-                alpha=SURFACE_ALPHA,
-                linewidth=0,
-                antialiased=True,
-            )
-
-        # ---------------------------------------------------------------------
-        # REAPPLY FIXED CAMERA LIMITS
-        #
-        # These NEVER depend on the current cell.
-        # ---------------------------------------------------------------------
-
-        ax.set_xlim(
-            camera_x_min,
-            camera_x_max
-        )
-
-        ax.set_ylim(
-            camera_y_min,
-            camera_y_max
-        )
-
-        ax.set_zlim(
-            camera_z_min,
-            camera_z_max
+        current_surface = draw_surface(
+            ax,
+            data,
+            color,
+            SINGLE_CHANNEL_ALPHA
         )
 
         # ---------------------------------------------------------------------
-        # REAPPLY FIXED ASPECT
+        # Reapply fixed camera
         # ---------------------------------------------------------------------
 
-        ax.set_box_aspect(
-            (
-                camera_x_size,
-                camera_y_size,
-                camera_z_size
-            )
+        apply_fixed_camera(
+            ax,
+            FIXED_CAMERA
         )
-
-        # ---------------------------------------------------------------------
-        # REAPPLY FIXED CAMERA
-        # ---------------------------------------------------------------------
-
-        ax.view_init(
-            elev=0,
-            azim=-90
-        )
-
-        # ---------------------------------------------------------------------
-        # KEEP ALL AXES INVISIBLE
-        # ---------------------------------------------------------------------
-
-        ax.set_axis_off()
 
         if current_surface is not None:
-
-            return [
-                current_surface
-            ]
+            return [current_surface]
 
         return []
 
@@ -944,9 +834,7 @@ def main():
     if SAVE_PNG_FRAMES:
 
         print()
-        print(
-            "Saving PNG frames..."
-        )
+        print("Saving PNG frames...")
 
         for frame_index, data in enumerate(
             surfaces
@@ -957,7 +845,7 @@ def main():
             )
 
             png_path = (
-                OUTPUT_FOLDER
+                output_folder
                 / f"frame_t{data['timepoint']:02d}.png"
             )
 
@@ -978,15 +866,12 @@ def main():
     # =========================================================================
 
     output_mp4 = (
-        OUTPUT_FOLDER
+        output_folder
         / "fixed_camera_xz_motion.mp4"
     )
 
     print()
-    print(
-        "Saving MP4..."
-    )
-
+    print("Saving MP4...")
     print()
     print(
         f"    {output_mp4}"
@@ -996,7 +881,8 @@ def main():
         fps=FPS,
         metadata={
             "title":
-                "Fixed Camera XZ Segmentation Motion",
+                f"Fixed Camera XZ Segmentation Motion - "
+                f"{channel_name}",
             "artist":
                 "Python",
         },
@@ -1009,12 +895,752 @@ def main():
         dpi=150,
     )
 
+    plt.close(
+        fig
+    )
+
+    print()
+    print(
+        f"{channel_name} video complete."
+    )
+
+    print(
+        f"MP4: {output_mp4}"
+    )
+
+
+# =============================================================================
+# SAVE OVERLAY VIDEO
+# =============================================================================
+
+
+def save_overlay_video(
+    channel_1_surfaces,
+    channel_2_surfaces,
+    output_folder
+):
+    """
+    Save a fixed-camera overlay video containing both channels.
+
+    Channel 1:
+        Dark navy
+        Higher opacity
+
+    Channel 2:
+        Orange
+        Lower opacity
+    """
+
+    output_folder.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    print()
+    print("=" * 80)
+    print("SAVING CHANNEL 1 + CHANNEL 2 OVERLAY VIDEO")
+    print("=" * 80)
+
+    print()
+    print(
+        f"Output: {output_folder}"
+    )
+
+    if len(channel_1_surfaces) != len(
+        channel_2_surfaces
+    ):
+        raise ValueError(
+            "Channel 1 and Channel 2 do not "
+            "contain the same number of timepoints."
+        )
+
     # =========================================================================
-    # CLOSE FIGURE
+    # VERIFY TIMEPOINT MATCHING
     # =========================================================================
+
+    for index in range(
+        len(channel_1_surfaces)
+    ):
+
+        tp1 = channel_1_surfaces[
+            index
+        ]["timepoint"]
+
+        tp2 = channel_2_surfaces[
+            index
+        ]["timepoint"]
+
+        if tp1 != tp2:
+            raise ValueError(
+                f"Timepoint mismatch at index {index}: "
+                f"Channel 1 = t{tp1:02d}, "
+                f"Channel 2 = t{tp2:02d}"
+            )
+
+    # =========================================================================
+    # CREATE FIGURE
+    # =========================================================================
+
+    fig = plt.figure(
+        figsize=(
+            FIGURE_WIDTH,
+            FIGURE_HEIGHT
+        )
+    )
+
+    ax = fig.add_subplot(
+        111,
+        projection="3d"
+    )
+
+    apply_fixed_camera(
+        ax,
+        FIXED_CAMERA
+    )
+
+    current_surface_1 = None
+
+    current_surface_2 = None
+
+    # =========================================================================
+    # UPDATE FUNCTION
+    # =========================================================================
+
+    def update(frame_index):
+
+        nonlocal current_surface_1
+        nonlocal current_surface_2
+
+        data_1 = channel_1_surfaces[
+            frame_index
+        ]
+
+        data_2 = channel_2_surfaces[
+            frame_index
+        ]
+
+        # ---------------------------------------------------------------------
+        # Remove previous Channel 1 surface
+        # ---------------------------------------------------------------------
+
+        if current_surface_1 is not None:
+
+            current_surface_1.remove()
+
+            current_surface_1 = None
+
+        # ---------------------------------------------------------------------
+        # Remove previous Channel 2 surface
+        # ---------------------------------------------------------------------
+
+        if current_surface_2 is not None:
+
+            current_surface_2.remove()
+
+            current_surface_2 = None
+
+        # ---------------------------------------------------------------------
+        # Draw Channel 1
+        # ---------------------------------------------------------------------
+
+        current_surface_1 = draw_surface(
+            ax,
+            data_1,
+            CHANNEL_1_OVERLAY_COLOR,
+            CHANNEL_1_OVERLAY_ALPHA
+        )
+
+        # ---------------------------------------------------------------------
+        # Draw Channel 2
+        # ---------------------------------------------------------------------
+
+        current_surface_2 = draw_surface(
+            ax,
+            data_2,
+            CHANNEL_2_OVERLAY_COLOR,
+            CHANNEL_2_OVERLAY_ALPHA
+        )
+
+        # ---------------------------------------------------------------------
+        # Reapply fixed camera
+        # ---------------------------------------------------------------------
+
+        apply_fixed_camera(
+            ax,
+            FIXED_CAMERA
+        )
+
+        artists = []
+
+        if current_surface_1 is not None:
+            artists.append(
+                current_surface_1
+            )
+
+        if current_surface_2 is not None:
+            artists.append(
+                current_surface_2
+            )
+
+        return artists
+
+    # =========================================================================
+    # CREATE ANIMATION
+    # =========================================================================
+
+    animation = FuncAnimation(
+        fig,
+        update,
+        frames=len(channel_1_surfaces),
+        interval=1000 / FPS,
+        blit=False,
+        repeat=False,
+    )
+
+    # =========================================================================
+    # SAVE PNG FRAMES
+    # =========================================================================
+
+    if SAVE_PNG_FRAMES:
+
+        print()
+        print(
+            "Saving overlay PNG frames..."
+        )
+
+        for frame_index in range(
+            len(channel_1_surfaces)
+        ):
+
+            update(
+                frame_index
+            )
+
+            tp = channel_1_surfaces[
+                frame_index
+            ]["timepoint"]
+
+            png_path = (
+                output_folder
+                / f"frame_t{tp:02d}.png"
+            )
+
+            fig.savefig(
+                png_path,
+                dpi=150,
+                bbox_inches="tight",
+                pad_inches=0,
+            )
+
+            print(
+                f"    Saved "
+                f"{png_path.name}"
+            )
+
+    # =========================================================================
+    # SAVE MP4
+    # =========================================================================
+
+    output_mp4 = (
+        output_folder
+        / "fixed_camera_xz_overlay.mp4"
+    )
+
+    print()
+    print("Saving overlay MP4...")
+    print()
+    print(
+        f"    {output_mp4}"
+    )
+
+    writer = FFMpegWriter(
+        fps=FPS,
+        metadata={
+            "title":
+                "Fixed Camera XZ Channel 1 + Channel 2 Overlay",
+            "artist":
+                "Python",
+        },
+        bitrate=5000,
+    )
+
+    animation.save(
+        str(output_mp4),
+        writer=writer,
+        dpi=150,
+    )
 
     plt.close(
         fig
+    )
+
+    print()
+    print(
+        "Overlay video complete."
+    )
+
+    print(
+        f"MP4: {output_mp4}"
+    )
+
+
+# =============================================================================
+# MAIN
+# =============================================================================
+
+
+def main():
+
+    global FIXED_CAMERA
+
+    print("=" * 80)
+    print(
+        "FIXED-CAMERA XZ SEGMENTATION MOTION VISUALIZATION"
+    )
+    print("=" * 80)
+
+    # =========================================================================
+    # CHECK FFMPEG
+    # =========================================================================
+
+    ffmpeg_path = shutil.which(
+        "ffmpeg"
+    )
+
+    if ffmpeg_path is None:
+
+        raise RuntimeError(
+            "\nFFmpeg was not found on PATH.\n\n"
+            "Please install FFmpeg and make sure "
+            "ffmpeg.exe is available from PowerShell.\n\n"
+            "Verify with:\n\n"
+            "    ffmpeg -version\n"
+        )
+
+    print()
+    print("FFmpeg:")
+    print(
+        f"    {ffmpeg_path}"
+    )
+
+    # =========================================================================
+    # PRINT INPUTS
+    # =========================================================================
+
+    print()
+    print("Dataset root:")
+    print(
+        f"    {DATASET_ROOT}"
+    )
+
+    print()
+    print("Channel 1:")
+    print(
+        f"    {CHANNEL_1_FOLDER}"
+    )
+
+    print()
+    print("Channel 2:")
+    print(
+        f"    {CHANNEL_2_FOLDER}"
+    )
+
+    # =========================================================================
+    # FIND CHANNEL 1 TIMEPOINTS
+    # =========================================================================
+
+    print()
+    print("=" * 80)
+    print("FINDING CHANNEL 1 TIMEPOINTS")
+    print("=" * 80)
+
+    channel_1_files = find_timepoint_files(
+        CHANNEL_1_FOLDER
+    )
+
+    if len(channel_1_files) == 0:
+
+        raise RuntimeError(
+            "\nNo Channel 1 timepoint files were found.\n\n"
+            "Expected structure:\n\n"
+            f"{CHANNEL_1_FOLDER}\\"
+            "t01\\03_final_segmentation\\final_labels.tif\n"
+            f"{CHANNEL_1_FOLDER}\\"
+            "t02\\03_final_segmentation\\final_labels.tif\n"
+            "..."
+        )
+
+    print()
+    print(
+        f"Found {len(channel_1_files)} "
+        f"Channel 1 timepoints."
+    )
+
+    for tp, path in channel_1_files:
+
+        print(
+            f"    t{tp:02d}: {path}"
+        )
+
+    # =========================================================================
+    # FIND CHANNEL 2 TIMEPOINTS
+    # =========================================================================
+
+    print()
+    print("=" * 80)
+    print("FINDING CHANNEL 2 TIMEPOINTS")
+    print("=" * 80)
+
+    channel_2_files = find_timepoint_files(
+        CHANNEL_2_FOLDER
+    )
+
+    if len(channel_2_files) == 0:
+
+        raise RuntimeError(
+            "\nNo Channel 2 timepoint files were found.\n\n"
+            "Expected structure:\n\n"
+            f"{CHANNEL_2_FOLDER}\\"
+            "t01\\03_final_segmentation\\final_labels.tif\n"
+            f"{CHANNEL_2_FOLDER}\\"
+            "t02\\03_final_segmentation\\final_labels.tif\n"
+            "..."
+        )
+
+    print()
+    print(
+        f"Found {len(channel_2_files)} "
+        f"Channel 2 timepoints."
+    )
+
+    for tp, path in channel_2_files:
+
+        print(
+            f"    t{tp:02d}: {path}"
+        )
+
+    # =========================================================================
+    # FIND COMMON TIMEPOINTS
+    # =========================================================================
+
+    channel_1_dict = {
+        tp: path
+        for tp, path in channel_1_files
+    }
+
+    channel_2_dict = {
+        tp: path
+        for tp, path in channel_2_files
+    }
+
+    common_timepoints = sorted(
+        set(channel_1_dict.keys())
+        & set(channel_2_dict.keys())
+    )
+
+    if len(common_timepoints) == 0:
+
+        raise RuntimeError(
+            "\nChannel 1 and Channel 2 "
+            "have no common timepoints."
+        )
+
+    print()
+    print("=" * 80)
+    print("COMMON TIMEPOINTS")
+    print("=" * 80)
+
+    print()
+    print(
+        f"Using {len(common_timepoints)} "
+        f"common timepoints:"
+    )
+
+    print(
+        "    "
+        + ", ".join(
+            f"t{tp:02d}"
+            for tp in common_timepoints
+        )
+    )
+
+    # =========================================================================
+    # CREATE COMMON TIMEPOINT FILE LISTS
+    # =========================================================================
+
+    channel_1_common = [
+        (
+            tp,
+            channel_1_dict[tp]
+        )
+        for tp in common_timepoints
+    ]
+
+    channel_2_common = [
+        (
+            tp,
+            channel_2_dict[tp]
+        )
+        for tp in common_timepoints
+    ]
+
+    # =========================================================================
+    # LOAD REFERENCE VOLUMES
+    # =========================================================================
+
+    first_tp = common_timepoints[0]
+
+    first_channel_1_path = (
+        channel_1_dict[first_tp]
+    )
+
+    first_channel_2_path = (
+        channel_2_dict[first_tp]
+    )
+
+    first_channel_1 = (
+        load_binary_segmentation(
+            first_channel_1_path
+        )
+    )
+
+    first_channel_2 = (
+        load_binary_segmentation(
+            first_channel_2_path
+        )
+    )
+
+    # =========================================================================
+    # CHECK CHANNEL DIMENSIONS
+    # =========================================================================
+
+    if (
+        first_channel_1.shape
+        != first_channel_2.shape
+    ):
+
+        raise ValueError(
+            "\nChannel 1 and Channel 2 "
+            "do not have identical dimensions.\n\n"
+            f"Channel 1: {first_channel_1.shape}\n"
+            f"Channel 2: {first_channel_2.shape}\n\n"
+            "The overlay requires the two channels "
+            "to use the same spatial grid."
+        )
+
+    reference_shape = (
+        first_channel_1.shape
+    )
+
+    z_size, y_size, x_size = (
+        reference_shape
+    )
+
+    # =========================================================================
+    # PHYSICAL VOLUME DIMENSIONS
+    # =========================================================================
+
+    x_size_um = (
+        x_size
+        * VOXEL_SIZE_UM
+    )
+
+    y_size_um = (
+        y_size
+        * VOXEL_SIZE_UM
+    )
+
+    z_size_um = (
+        z_size
+        * VOXEL_SIZE_UM
+    )
+
+    print()
+    print("=" * 80)
+    print("REFERENCE VOLUME")
+    print("=" * 80)
+
+    print()
+    print(
+        f"Shape Z,Y,X = {reference_shape}"
+    )
+
+    print()
+    print("Physical dimensions:")
+
+    print(
+        f"    X = {x_size_um:.3f} µm"
+    )
+
+    print(
+        f"    Y = {y_size_um:.3f} µm"
+    )
+
+    print(
+        f"    Z = {z_size_um:.3f} µm"
+    )
+
+    # =========================================================================
+    # CALCULATE FIXED CAMERA
+    # =========================================================================
+
+    FIXED_CAMERA = calculate_camera(
+        reference_shape
+    )
+
+    print()
+    print("=" * 80)
+    print("FIXED CAMERA")
+    print("=" * 80)
+
+    print()
+    print("View:")
+    print("    Horizontal = X")
+    print("    Vertical   = Z")
+    print("    Depth      = Y")
+
+    print()
+    print("Projection:")
+    print("    Orthographic")
+
+    print()
+    print("Camera follows cell:")
+    print("    NO")
+
+    print()
+    print(
+        f"Zoom = {CAMERA_ZOOM:.2f}x"
+    )
+
+    print()
+    print("Fixed field of view:")
+
+    print(
+        f"    X = "
+        f"{FIXED_CAMERA['x_min']:.3f} "
+        f"-> "
+        f"{FIXED_CAMERA['x_max']:.3f} µm"
+    )
+
+    print(
+        f"    Y = "
+        f"{FIXED_CAMERA['y_min']:.3f} "
+        f"-> "
+        f"{FIXED_CAMERA['y_max']:.3f} µm"
+    )
+
+    print(
+        f"    Z = "
+        f"{FIXED_CAMERA['z_min']:.3f} "
+        f"-> "
+        f"{FIXED_CAMERA['z_max']:.3f} µm"
+    )
+
+    # =========================================================================
+    # CHECK ALL COMMON TIMEPOINT DIMENSIONS
+    # =========================================================================
+
+    print()
+    print("=" * 80)
+    print("CHECKING TIMEPOINT DIMENSIONS")
+    print("=" * 80)
+
+    for tp in common_timepoints:
+
+        channel_1_volume = (
+            load_binary_segmentation(
+                channel_1_dict[tp]
+            )
+        )
+
+        channel_2_volume = (
+            load_binary_segmentation(
+                channel_2_dict[tp]
+            )
+        )
+
+        if (
+            channel_1_volume.shape
+            != reference_shape
+        ):
+
+            raise ValueError(
+                f"\nChannel 1 t{tp:02d} "
+                f"has shape {channel_1_volume.shape}, "
+                f"but expected {reference_shape}."
+            )
+
+        if (
+            channel_2_volume.shape
+            != reference_shape
+        ):
+
+            raise ValueError(
+                f"\nChannel 2 t{tp:02d} "
+                f"has shape {channel_2_volume.shape}, "
+                f"but expected {reference_shape}."
+            )
+
+    print(
+        "    All common timepoints have identical dimensions."
+    )
+
+    # =========================================================================
+    # GENERATE CHANNEL 1 SURFACES
+    # =========================================================================
+
+    channel_1_surfaces = (
+        load_channel_surfaces(
+            "Channel 1",
+            CHANNEL_1_FOLDER,
+            channel_1_common,
+            reference_shape,
+        )
+    )
+
+    # =========================================================================
+    # GENERATE CHANNEL 2 SURFACES
+    # =========================================================================
+
+    channel_2_surfaces = (
+        load_channel_surfaces(
+            "Channel 2",
+            CHANNEL_2_FOLDER,
+            channel_2_common,
+            reference_shape,
+        )
+    )
+
+    # =========================================================================
+    # SAVE CHANNEL 1 VIDEO
+    # =========================================================================
+
+    save_single_channel_video(
+        channel_name="Channel 1",
+        surfaces=channel_1_surfaces,
+        output_folder=CHANNEL_1_OUTPUT_FOLDER,
+        color=SINGLE_CHANNEL_1_COLOR,
+    )
+
+    # =========================================================================
+    # SAVE CHANNEL 2 VIDEO
+    # =========================================================================
+
+    save_single_channel_video(
+        channel_name="Channel 2",
+        surfaces=channel_2_surfaces,
+        output_folder=CHANNEL_2_OUTPUT_FOLDER,
+        color=SINGLE_CHANNEL_2_COLOR,
+    )
+
+    # =========================================================================
+    # SAVE OVERLAY VIDEO
+    # =========================================================================
+
+    save_overlay_video(
+        channel_1_surfaces=channel_1_surfaces,
+        channel_2_surfaces=channel_2_surfaces,
+        output_folder=OVERLAY_OUTPUT_FOLDER,
     )
 
     # =========================================================================
@@ -1023,74 +1649,83 @@ def main():
 
     print()
     print("=" * 80)
-    print("DONE")
+    print("ALL VIDEOS COMPLETE")
     print("=" * 80)
 
     print()
-    print("Input:")
+    print("Dataset:")
     print(
-        f"    {INPUT_CHANNEL_FOLDER}"
+        f"    {DATASET_ROOT}"
     )
 
     print()
     print("Timepoints:")
     print(
-        f"    t{timepoint_files[0][0]:02d}"
+        f"    t{common_timepoints[0]:02d}"
         f" -> "
-        f"t{timepoint_files[-1][0]:02d}"
+        f"t{common_timepoints[-1]:02d}"
     )
 
     print()
     print("VIEW:")
-    print(
-        "    Horizontal = X"
-    )
-    print(
-        "    Vertical   = Z"
-    )
-    print(
-        "    Depth      = Y"
-    )
+    print("    Horizontal = X")
+    print("    Vertical   = Z")
+    print("    Depth      = Y")
 
     print()
     print("CAMERA:")
-    print(
-        "    Fixed"
-    )
-    print(
-        "    No recentering"
-    )
-    print(
-        "    Looking along Y"
-    )
-    print(
-        "    Orthographic"
-    )
+    print("    Fixed")
+    print("    No recentering")
+    print("    Looking along Y")
+    print("    Orthographic")
 
     print()
     print(
-        f"ZOOM: {CAMERA_ZOOM:.2f}x"
+        f"ZOOM = {CAMERA_ZOOM:.2f}x"
     )
 
     print()
     print("AXES / BOUNDS:")
+    print("    Completely hidden")
+
+    print()
+    print("--------------------------------------------------")
+    print("CHANNEL 1 VIDEO")
+    print("--------------------------------------------------")
+
     print(
-        "    Completely hidden"
+        f"    {CHANNEL_1_OUTPUT_FOLDER}"
+    )
+
+    print(
+        f"    {CHANNEL_1_OUTPUT_FOLDER / 'fixed_camera_xz_motion.mp4'}"
     )
 
     print()
-    print("MP4:")
+    print("--------------------------------------------------")
+    print("CHANNEL 2 VIDEO")
+    print("--------------------------------------------------")
+
     print(
-        f"    {output_mp4}"
+        f"    {CHANNEL_2_OUTPUT_FOLDER}"
     )
 
-    if SAVE_PNG_FRAMES:
+    print(
+        f"    {CHANNEL_2_OUTPUT_FOLDER / 'fixed_camera_xz_motion.mp4'}"
+    )
 
-        print()
-        print("PNG frames:")
-        print(
-            f"    {OUTPUT_FOLDER}"
-        )
+    print()
+    print("--------------------------------------------------")
+    print("CHANNEL 1 + CHANNEL 2 OVERLAY")
+    print("--------------------------------------------------")
+
+    print(
+        f"    {OVERLAY_OUTPUT_FOLDER}"
+    )
+
+    print(
+        f"    {OVERLAY_OUTPUT_FOLDER / 'fixed_camera_xz_overlay.mp4'}"
+    )
 
     print()
     print("=" * 80)
@@ -1100,6 +1735,6 @@ def main():
 # RUN
 # =============================================================================
 
-if __name__ == "__main__":
 
+if __name__ == "__main__":
     main()
